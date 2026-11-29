@@ -1,6 +1,8 @@
+import re
 from io import BytesIO
 
 from pypdf import PdfReader
+from reportlab.lib.pagesizes import A4
 
 from reports.resume_pdf_renderer import ResumePdfRenderer
 
@@ -83,3 +85,27 @@ def test_resume_pdf_keeps_entry_details_in_readable_single_column_text():
 
     assert "Data Analyst Intern | Example Co | Jun 2024 - Aug 2024" in extracted
     assert "- Analyzed 1,200 records and reduced manual reporting by 20%" in extracted
+
+
+def test_resume_pdf_uses_a4_and_wraps_contact_between_complete_fields():
+    pdf = ResumePdfRenderer().render(
+        "Asha Student",
+        (
+            "asha@example.com | +91 98765 43210 | Pune | "
+            "linkedin.com/in/asha-student | github.com/asha-student"
+        ),
+        [("Projects", "Built a study planner")],
+    )
+    page = PdfReader(BytesIO(pdf)).pages[0]
+    extracted = page.extract_text()
+
+    assert abs(float(page.mediabox.width) - A4[0]) < 0.5
+    assert abs(float(page.mediabox.height) - A4[1]) < 0.5
+    for contact in (
+        "asha@example.com",
+        "+91 98765 43210",
+        "linkedin.com/in/asha-student",
+        "github.com/asha-student",
+    ):
+        assert contact in extracted
+    assert not re.search(r"\|\s*(?:\n|$)", extracted)

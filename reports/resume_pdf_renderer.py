@@ -7,7 +7,7 @@ from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
-from reportlab.lib.pagesizes import letter
+from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.platypus import (
@@ -95,14 +95,19 @@ def _format_skill_line(line: str) -> str:
     return _linkify(stripped)
 
 
+def _contact_lines(contact_line: str) -> list[list[str]]:
+    parts = [part.strip() for part in re.split(r"\s*\|\s*", contact_line) if part.strip()]
+    return [parts[index : index + 3] for index in range(0, len(parts), 3)]
+
+
 class ResumePdfRenderer:
-    """Create a printable, single-column resume PDF."""
+    """Create a printable, single-column, text-based resume PDF."""
 
     _TEMPLATES: ClassVar[dict[str, tuple[str, int, float]]] = {
         # accent_color, name_font_size, margin_inches
         "Classic": ("#111827", 18, 0.55),
         "Modern": ("#1E3A8A", 20, 0.55),
-        "Compact": ("#111827", 16, 0.45),
+        "Compact": ("#111827", 16, 0.5),
     }
 
     def render(
@@ -117,17 +122,17 @@ class ResumePdfRenderer:
             template, self._TEMPLATES["Classic"]
         )
         compact = template == "Compact"
-        body_size = 9 if compact else 9.5
-        body_leading = body_size + 3
+        body_size = 9.5 if compact else 10
+        body_leading = body_size + 2.5
 
         output = BytesIO()
         document = SimpleDocTemplate(
             output,
-            pagesize=letter,
+            pagesize=A4,
             rightMargin=margin * inch,
             leftMargin=margin * inch,
-            topMargin=(0.4 if compact else 0.5) * inch,
-            bottomMargin=(0.4 if compact else 0.5) * inch,
+            topMargin=0.45 * inch,
+            bottomMargin=0.45 * inch,
             title=name.strip() or "Resume",
             author="",
         )
@@ -152,8 +157,8 @@ class ResumePdfRenderer:
             "ResumeContact",
             parent=styles["Normal"],
             fontName="Helvetica",
-            fontSize=8.5 if compact else 9,
-            leading=12,
+            fontSize=8.5,
+            leading=11,
             textColor=muted_color,
             alignment=TA_LEFT,
             spaceAfter=2,
@@ -172,11 +177,11 @@ class ResumePdfRenderer:
             "ResumeSectionHeading",
             parent=styles["Heading2"],
             fontName="Helvetica-Bold",
-            fontSize=10.5 if compact else 11,
-            leading=14,
+            fontSize=10.5,
+            leading=13,
             textColor=accent_color,
-            spaceBefore=6 if compact else 8,
-            spaceAfter=1,
+            spaceBefore=5,
+            spaceAfter=2,
             keepWithNext=True,
         )
         body_style = ParagraphStyle(
@@ -192,8 +197,8 @@ class ResumePdfRenderer:
         bullet_style = ParagraphStyle(
             "ResumeBullet",
             parent=body_style,
-            bulletIndent=4,
-            leftIndent=16,
+            bulletIndent=2,
+            leftIndent=13,
             spaceBefore=0,
             spaceAfter=1,
             alignment=TA_LEFT,
@@ -210,7 +215,9 @@ class ResumePdfRenderer:
 
         # Contact line
         if contact_line.strip():
-            story.append(Paragraph(_linkify(contact_line.strip()), contact_style))
+            for line in _contact_lines(contact_line):
+                contact_parts = " &nbsp;|&nbsp; ".join(_linkify(part) for part in line)
+                story.append(Paragraph(contact_parts, contact_style))
 
         # Header horizontal divider
         story.append(Spacer(1, 2))

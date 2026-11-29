@@ -212,8 +212,12 @@ Classic, Modern, and Compact PDF layouts with a live preview. The checklist is
 not an ATS score. Use the **Review & export** step to see the finished resume
 and select **Download PDF**. The generated order is Profile, Experience,
 Projects, Education, Skills, then Certifications or activities. This workspace
-does not call an AI provider or save resume content to PostgreSQL; users should
-include only accurate information.
+uses a single-column A4 layout with selectable text, standard fonts, consistent
+left alignment, and contact details wrapped between complete fields. These
+formatting choices support ATS readability but cannot guarantee how every
+employer's system will parse a resume. This workspace does not call an AI
+provider or save resume content to PostgreSQL; users should include only
+accurate information.
 
 ---
 
