@@ -133,3 +133,28 @@ def test_resume_pdf_does_not_split_summary_sentences_ending_with_year():
     assert "Languages: Python, SQL" in extracted
     assert "• Languages:" not in extracted
     assert "Built a study planner" in extracted
+
+
+def test_resume_pdf_merges_wrapped_bullets_and_aligns_expected_dates():
+    pdf = ResumePdfRenderer().render(
+        "Asha Student",
+        "asha@example.com",
+        [
+            ("Education", "B.E. Computer Science | Example Institute | Expected 2027"),
+            (
+                "Projects",
+                (
+                    "• Built an AI Resume Analyser\n"
+                    "using Python and Streamlit for 50+ users."
+                ),
+            ),
+        ],
+    )
+    extracted = " ".join(
+        page.extract_text() for page in PdfReader(BytesIO(pdf)).pages
+    )
+
+    assert "B.E. Computer Science" in extracted
+    assert "Expected 2027" in extracted
+    assert "Example Institute" in extracted
+    assert "Built an AI Resume Analyser using Python and Streamlit for 50+ users." in extracted

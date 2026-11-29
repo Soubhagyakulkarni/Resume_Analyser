@@ -59,9 +59,15 @@ _KNOWN_SKILL_CATS = (
     "programming",
 )
 
-# Date pattern for entry lines ending with years (e.g. 2024 - 2028, 2026, Present)
+# Date pattern for entry lines ending with years/months (e.g. 2024 - 2028, Jun 2024 - Aug 2024, Expected 2027)
+_MONTH_RE = r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+_DATE_TOKEN = rf"(?:(?:Expected\s+)?(?:19|20)\d{{2}}|{_MONTH_RE}\s+(?:19|20)\d{{2}}|Present|Current|Ongoing)"
+_DATE_VALUE_RE = re.compile(
+    rf"^(?:{_DATE_TOKEN})(?:\s*(?:[\-–—]|\bto\b)\s*{_DATE_TOKEN})?$",
+    re.IGNORECASE,
+)
 _DATE_SUFFIX_RE = re.compile(
-    r"^(.*?)\s*(\b(?:19|20)\d{2}\s*(?:[\-–—]|\bto\b)\s*(?:(?:19|20)\d{2}|Present|Current|Ongoing)|\b(?:19|20)\d{2})\s*$",
+    rf"^(.*?)\s*\b({_DATE_TOKEN}(?:\s*(?:[\-–—]|\bto\b)\s*{_DATE_TOKEN})?)\s*$",
     re.IGNORECASE,
 )
 
@@ -102,6 +108,33 @@ def _format_skill_line(line: str) -> str:
         return f"<b>{escape(m.group(1).strip())}:</b> {_linkify(m.group(2).strip())}"
 
     return _linkify(stripped)
+
+
+_BULLET_PREFIXES = ("•", "-", "–", "▪", "■", "*", "·", "◦", "\ufffd")
+
+
+def _make_entry_row(
+    left_html: str,
+    right_text: str,
+    left_style: ParagraphStyle,
+    right_style: ParagraphStyle,
+    usable_width: float,
+) -> Table:
+    """Build a two-column entry header row with right-aligned date and balanced column widths."""
+    date_ratio = 0.20 if len(right_text) <= 13 else 0.27
+    tbl = Table(
+        [[Paragraph(left_html, left_style), Paragraph(_linkify(right_text), right_style)]],
+        colWidths=[usable_width * (1.0 - date_ratio), usable_width * date_ratio],
+        hAlign="LEFT",
+    )
+    tbl.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 0), (-1, -1), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+    ]))
+    return tbl
 
 
 def _contact_lines(contact_line: str) -> list[list[str]]:
@@ -214,6 +247,7 @@ class ResumePdfRenderer:
             fontSize=body_size,
             leading=body_leading,
             spaceAfter=0,
+            keepWithNext=True,
         )
         entry_date_style = ParagraphStyle(
             "ResumeEntryDate",
@@ -232,15 +266,17 @@ class ResumePdfRenderer:
             fontSize=body_size,
             leading=body_leading,
             textColor=muted_color,
-            spaceAfter=1,
+            spaceAfter=1.5,
+            keepWithNext=True,
         )
         bullet_style = ParagraphStyle(
             "ResumeBullet",
             parent=body_style,
-            bulletIndent=2,
-            leftIndent=14,
+            bulletIndent=4,
+            leftIndent=16,
+            firstLineIndent=0,
             spaceBefore=0,
-            spaceAfter=1.5,
+            spaceAfter=2,
             alignment=TA_LEFT,
         )
         # Sort sections: Education → Skills → Projects → Experience → others
@@ -330,9 +366,23 @@ class ResumePdfRenderer:
                     i += 1
                     continue
 
-                # ── Bullet items ──
-                if stripped.startswith(("•", "-", "–", "▪", "■", "*", "·", "◦", "\ufffd")):
-                    bullet_body = stripped.lstrip("•-–▪■*·◦\ufffd ")
+                # ── Bullet items (merge wrapped continuation lines) ──
+                if stripped.startswith(_BULLET_PREFIXES):
+                    bullet_body = stripped.lstrip("•-–▪■*·◦\ufffd ").strip()
+                    while i + 1 < len(lines):
+                        nxt = lines[i + 1].strip()
+                        if (
+                            not nxt
+                            or nxt.startswith(_BULLET_PREFIXES)
+                            or "|" in nxt
+                            or _DATE_SUFFIX_RE.match(nxt)
+                        ):
+                            break
+                        if not bullet_body.endswith((".", "!", "?", ":")) or nxt[0].islower():
+                            bullet_body = f"{bullet_body} {nxt}"
+                            i += 1
+                        else:
+                            break
                     if bullet_body:
                         story.append(
                             Paragraph(_linkify(bullet_body), bullet_style, bulletText="•")
@@ -344,33 +394,21 @@ class ResumePdfRenderer:
                 if "|" in stripped:
                     parts = [p.strip() for p in stripped.split("|") if p.strip()]
                     if len(parts) >= 2:
-                        # Detect date as the last part
                         date_candidate = parts[-1]
-                        is_date = bool(re.match(
-                            r"^(?:(?:19|20)\d{2}|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)",
-                            date_candidate,
-                            re.IGNORECASE,
-                        ))
-                        if is_date and len(parts) >= 2:
+                        is_date = bool(_DATE_VALUE_RE.match(date_candidate))
+                        if is_date:
                             role = parts[0]
                             date = parts[-1]
                             orgs = parts[1:-1]
-                            # Role + date on one line using a two-cell table
-                            tbl = Table(
-                                [[
-                                    Paragraph(f"<b>{_linkify(role)}</b>", entry_title_style),
-                                    Paragraph(_linkify(date), entry_date_style),
-                                ]],
-                                colWidths=[usable_width * 0.72, usable_width * 0.28],
+                            story.append(
+                                _make_entry_row(
+                                    f"<b>{_linkify(role)}</b>",
+                                    date,
+                                    entry_title_style,
+                                    entry_date_style,
+                                    usable_width,
+                                )
                             )
-                            tbl.setStyle(TableStyle([
-                                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                                ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-                                ("TOPPADDING", (0, 0), (-1, -1), 0),
-                                ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-                            ]))
-                            story.append(tbl)
                             for org in orgs:
                                 story.append(Paragraph(_linkify(org), entry_org_style))
                         else:
@@ -383,28 +421,22 @@ class ResumePdfRenderer:
                         i += 1
                         continue
 
-                # ── Entry with trailing year (no pipe) ──
+                # ── Entry with trailing year/date (no pipe) ──
                 if not is_prose_section:
                     date_match = _DATE_SUFFIX_RE.match(stripped)
                     if date_match and len(date_match.group(1).strip()) > 3:
-                        left_text = date_match.group(1).strip()
+                        left_text = date_match.group(1).strip().rstrip("|,-– ")
                         right_text = date_match.group(2).strip()
-                        if not left_text.endswith("."):
-                            tbl = Table(
-                                [[
-                                    Paragraph(f"<b>{_linkify(left_text)}</b>", entry_title_style),
-                                    Paragraph(_linkify(right_text), entry_date_style),
-                                ]],
-                                colWidths=[usable_width * 0.72, usable_width * 0.28],
+                        if left_text and not left_text.endswith("."):
+                            story.append(
+                                _make_entry_row(
+                                    f"<b>{_linkify(left_text)}</b>",
+                                    right_text,
+                                    entry_title_style,
+                                    entry_date_style,
+                                    usable_width,
+                                )
                             )
-                            tbl.setStyle(TableStyle([
-                                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                                ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-                                ("TOPPADDING", (0, 0), (-1, -1), 0),
-                                ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-                            ]))
-                            story.append(tbl)
                             i += 1
                             continue
 
