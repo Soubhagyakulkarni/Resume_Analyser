@@ -2,6 +2,7 @@ from services.resume_builder_service import (
     ResumeDraft,
     build_contact_line,
     build_resume_sections,
+    extract_name_from_text,
     review_resume_draft,
     split_existing_resume,
 )
@@ -106,3 +107,7 @@ def test_split_existing_resume_keeps_text_and_omits_blank_content():
         ("Resume content", "Just plain text without headings")
     ]
     assert split_existing_resume(" \n ") == []
+
+
+def test_extract_name_from_text_supports_apostrophes():
+    assert extract_name_from_text("Alex O'Connor\nalex@example.com") == "Alex O'Connor"

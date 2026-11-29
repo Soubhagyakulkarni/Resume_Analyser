@@ -175,7 +175,7 @@ def test_gemini_gateway_reports_server_outage_after_retry_exhaustion(monkeypatch
 
     with pytest.raises(ProviderUnavailableError):
         GeminiAnalysisGateway(Settings.from_environment()).analyze("Synthetic resume text")
-    assert calls == 2
+    assert calls == 4  # 2 attempts per model across primary + fallback
 
 
 def test_gemini_gateway_maps_rate_limit_to_quota_message(monkeypatch):
@@ -286,3 +286,24 @@ def test_gemini_gateway_embed_text_handles_error(monkeypatch):
     gateway = GeminiAnalysisGateway(Settings.from_environment())
     vector = gateway.embed_text("Some text")
     assert vector == []
+
+
+def test_gemini_gateway_maps_httpx_read_timeout_to_unavailable(monkeypatch):
+    import httpx
+
+    class FakeModels:
+        def generate_content(self, **kwargs):
+            raise httpx.ReadTimeout("timed out")
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.models = FakeModels()
+
+    monkeypatch.setattr(gemini_gateway.genai, "Client", FakeClient)
+    monkeypatch.setattr(gemini_gateway.time, "sleep", lambda _: None)
+    monkeypatch.setenv("AI_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-test-key")
+    monkeypatch.setenv("OPENAI_MAX_RETRIES", "0")
+
+    with pytest.raises(ProviderUnavailableError):
+        GeminiAnalysisGateway(Settings.from_environment()).analyze("Synthetic resume text")

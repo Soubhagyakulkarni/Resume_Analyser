@@ -142,7 +142,7 @@ def extract_name_from_text(text: str) -> str:
             continue
         if "@" in line or line.startswith(("http", "www.", "+", "(")) or len(line) > 60:
             continue
-        clean_chars = line.replace(" ", "").replace(".", "").replace("-", "")
+        clean_chars = line.replace(" ", "").replace(".", "").replace("-", "").replace("'", "")
         if len(line.split()) <= 5 and (clean_chars.isalpha() or not clean_chars):
             return line
     return "Resume"

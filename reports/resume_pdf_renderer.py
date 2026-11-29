@@ -1,4 +1,8 @@
-"""Render user-authored resume content as a single-column, text-based PDF."""
+"""Render user-authored resume content as a single-column, text-based PDF.
+
+Target format: professional LaTeX-style resume — name in ALL CAPS, section headings in
+ALL CAPS with thick underline, two-column skill rows, entry header bold+right-aligned date.
+"""
 
 import re
 from io import BytesIO
@@ -6,7 +10,7 @@ from typing import ClassVar
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_LEFT
+from reportlab.lib.enums import TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
@@ -16,6 +20,7 @@ from reportlab.platypus import (
     SimpleDocTemplate,
     Spacer,
 )
+from reportlab.platypus.tables import Table, TableStyle
 
 # Matches URLs and domain links
 _URL_RE = re.compile(
@@ -48,11 +53,15 @@ _KNOWN_SKILL_CATS = (
     "operating systems",
     "certifications",
     "soft skills",
+    "web",
+    "tools",
+    "computer science",
+    "programming",
 )
 
 # Date pattern for entry lines ending with years (e.g. 2024 - 2028, 2026, Present)
 _DATE_SUFFIX_RE = re.compile(
-    r"^(.*?)\s*(\b(?:19|20)\d{2}\s*[\-–—to\s]+\s*(?:(?:19|20)\d{2}|Present|Current|Ongoing)|\b(?:19|20)\d{2})\s*$",
+    r"^(.*?)\s*(\b(?:19|20)\d{2}\s*(?:[\-–—]|\bto\b)\s*(?:(?:19|20)\d{2}|Present|Current|Ongoing)|\b(?:19|20)\d{2})\s*$",
     re.IGNORECASE,
 )
 
@@ -77,7 +86,7 @@ def _linkify(text: str) -> str:
 
 def _format_skill_line(line: str) -> str:
     """Detect and format skill categories cleanly as bold prefixes."""
-    stripped = line.strip()
+    stripped = line.strip().lstrip("•-–▪■*·◦\ufffd ").strip()
     lower = stripped.lower()
     for cat in _KNOWN_SKILL_CATS:
         if lower.startswith(cat):
@@ -101,13 +110,23 @@ def _contact_lines(contact_line: str) -> list[list[str]]:
 
 
 class ResumePdfRenderer:
-    """Create a printable, single-column, text-based resume PDF."""
+    """Create a printable, single-column, text-based resume PDF.
+
+    Matches the target professional format:
+    - Name in ALL CAPS, large, left-aligned
+    - Contact details on lines below name, muted
+    - Section headings ALL CAPS with thick bottom rule
+    - Entry header: bold role (left) + muted date (right) on same line
+    - Org/institution on its own line below entry header
+    - Bullet points with standard bullet character
+    - Skills: bold category label followed by values
+    """
 
     _TEMPLATES: ClassVar[dict[str, tuple[str, int, float]]] = {
         # accent_color, name_font_size, margin_inches
-        "Classic": ("#111827", 18, 0.55),
-        "Modern": ("#1E3A8A", 20, 0.55),
-        "Compact": ("#111827", 16, 0.5),
+        "Classic": ("#111827", 18, 0.65),
+        "Modern": ("#1E3A8A", 18, 0.65),
+        "Compact": ("#111827", 16, 0.55),
     }
 
     def render(
@@ -122,8 +141,8 @@ class ResumePdfRenderer:
             template, self._TEMPLATES["Classic"]
         )
         compact = template == "Compact"
-        body_size = 9.5 if compact else 10
-        body_leading = body_size + 2.5
+        body_size = 10 if compact else 10.5
+        body_leading = body_size + 3.5
 
         output = BytesIO()
         document = SimpleDocTemplate(
@@ -131,57 +150,51 @@ class ResumePdfRenderer:
             pagesize=A4,
             rightMargin=margin * inch,
             leftMargin=margin * inch,
-            topMargin=0.45 * inch,
-            bottomMargin=0.45 * inch,
+            topMargin=0.5 * inch,
+            bottomMargin=0.5 * inch,
             title=name.strip() or "Resume",
             author="",
         )
         styles = getSampleStyleSheet()
         accent_color = colors.HexColor(accent)
-        text_color = colors.HexColor("#1A1A1A")
+        text_color = colors.HexColor("#111827")
         muted_color = colors.HexColor("#4B5563")
-        line_color = colors.HexColor("#374151")
+        line_color = colors.HexColor("#111827")
+
+        usable_width = (
+            A4[0] - 2 * margin * inch
+        )
 
         name_style = ParagraphStyle(
             "ResumeName",
             parent=styles["Title"],
             fontName="Helvetica-Bold",
             fontSize=name_size,
-            leading=name_size + 4,
+            leading=name_size + 5,
             textColor=text_color,
             alignment=TA_LEFT,
-            spaceAfter=2,
+            spaceAfter=1,
             spaceBefore=0,
         )
         contact_style = ParagraphStyle(
             "ResumeContact",
             parent=styles["Normal"],
             fontName="Helvetica",
-            fontSize=8.5,
-            leading=11,
+            fontSize=9.5,
+            leading=12.5,
             textColor=muted_color,
             alignment=TA_LEFT,
-            spaceAfter=2,
-        )
-        subtitle_style = ParagraphStyle(
-            "ResumeSubtitle",
-            parent=styles["Normal"],
-            fontName="Helvetica-Bold",
-            fontSize=10,
-            leading=13,
-            textColor=accent_color,
-            alignment=TA_LEFT,
-            spaceAfter=2,
+            spaceAfter=1,
         )
         section_heading_style = ParagraphStyle(
             "ResumeSectionHeading",
             parent=styles["Heading2"],
             fontName="Helvetica-Bold",
-            fontSize=10.5,
-            leading=13,
-            textColor=accent_color,
-            spaceBefore=5,
-            spaceAfter=2,
+            fontSize=11,
+            leading=14,
+            textColor=text_color,
+            spaceBefore=10,
+            spaceAfter=0,
             keepWithNext=True,
         )
         body_style = ParagraphStyle(
@@ -194,55 +207,97 @@ class ResumePdfRenderer:
             alignment=TA_LEFT,
             spaceAfter=1.5,
         )
+        entry_title_style = ParagraphStyle(
+            "ResumeEntryTitle",
+            parent=body_style,
+            fontName="Helvetica-Bold",
+            fontSize=body_size,
+            leading=body_leading,
+            spaceAfter=0,
+        )
+        entry_date_style = ParagraphStyle(
+            "ResumeEntryDate",
+            parent=body_style,
+            fontName="Helvetica",
+            fontSize=body_size,
+            leading=body_leading,
+            textColor=muted_color,
+            alignment=TA_RIGHT,
+            spaceAfter=0,
+        )
+        entry_org_style = ParagraphStyle(
+            "ResumeEntryOrg",
+            parent=body_style,
+            fontName="Helvetica-Oblique",
+            fontSize=body_size,
+            leading=body_leading,
+            textColor=muted_color,
+            spaceAfter=1,
+        )
         bullet_style = ParagraphStyle(
             "ResumeBullet",
             parent=body_style,
             bulletIndent=2,
-            leftIndent=13,
+            leftIndent=14,
             spaceBefore=0,
-            spaceAfter=1,
+            spaceAfter=1.5,
             alignment=TA_LEFT,
         )
-        story: list = []
+        # Sort sections: Education → Skills → Projects → Experience → others
+        _ORDER = ["profile", "summary", "education", "skills", "projects", "experience", "certifications", "leadership", "awards"]
+        order_index = {n: i for i, n in enumerate(_ORDER)}
+        sections = sorted(sections, key=lambda tup: order_index.get(tup[0].strip().lower(), 999))
 
-        # Header: Name
-        display_name = name.strip() or "Resume"
+        story: list = []
+        display_name = name.strip().upper() if name.strip() else "RESUME"
         story.append(Paragraph(escape(display_name), name_style))
 
-        # Target Role / Subtitle
+        # Optional target role subtitle (smaller, accent colour)
         if subtitle.strip():
-            story.append(Paragraph(escape(subtitle.strip()), subtitle_style))
+            role_style = ParagraphStyle(
+                "ResumeSubtitle",
+                parent=styles["Normal"],
+                fontName="Helvetica-Bold",
+                fontSize=body_size,
+                leading=body_leading,
+                textColor=accent_color,
+                alignment=TA_LEFT,
+                spaceAfter=1,
+            )
+            story.append(Paragraph(escape(subtitle.strip()), role_style))
 
-        # Contact line
+        # Contact lines (max 3 items per row, separated by ·)
         if contact_line.strip():
-            for line in _contact_lines(contact_line):
-                contact_parts = " &nbsp;|&nbsp; ".join(_linkify(part) for part in line)
+            for chunk in _contact_lines(contact_line):
+                contact_parts = "  ·  ".join(_linkify(part) for part in chunk)
                 story.append(Paragraph(contact_parts, contact_style))
 
-        # Header horizontal divider
-        story.append(Spacer(1, 2))
+        # Header rule — thick
+        story.append(Spacer(1, 3))
         story.append(HRFlowable(
             width="100%",
-            thickness=1.2,
-            color=accent_color,
+            thickness=1.5,
+            color=line_color,
             spaceBefore=1,
-            spaceAfter=3,
+            spaceAfter=4,
         ))
 
-        # Sections
+        # ── Sections ──────────────────────────────────────────────────────────
         for heading, content in sections:
             clean_heading = heading.strip()
             if not clean_heading:
                 continue
 
-            # Heading with underline
-            story.append(Paragraph(escape(clean_heading), section_heading_style))
+            # Section heading in ALL CAPS
+            story.append(
+                Paragraph(escape(clean_heading.upper()), section_heading_style)
+            )
             story.append(HRFlowable(
                 width="100%",
-                thickness=0.5,
+                thickness=1.0,
                 color=line_color,
-                spaceBefore=1,
-                spaceAfter=3,
+                spaceBefore=2,
+                spaceAfter=4,
             ))
 
             raw_body = content.strip()
@@ -250,49 +305,112 @@ class ResumePdfRenderer:
                 story.append(Paragraph("Not provided.", body_style))
                 continue
 
-            is_skills = "skill" in clean_heading.lower()
+            is_skills = any(
+                k in clean_heading.lower() for k in ("skill", "technical", "competenc")
+            )
+            is_prose_section = any(
+                k in clean_heading.lower()
+                for k in ("summary", "profile", "objective", "about")
+            )
 
-            for line in raw_body.split("\n"):
-                stripped = line.strip()
+            lines = raw_body.split("\n")
+            i = 0
+            while i < len(lines):
+                stripped = lines[i].strip()
                 if not stripped:
                     story.append(Spacer(1, 2))
+                    i += 1
                     continue
 
-                # Skills section
+                # ── Skills section ──
                 if is_skills:
-                    story.append(Paragraph(_format_skill_line(stripped), body_style))
+                    skill_text = _format_skill_line(stripped)
+                    if skill_text:
+                        story.append(Paragraph(skill_text, body_style))
+                    i += 1
                     continue
 
-                # Bullet items
+                # ── Bullet items ──
                 if stripped.startswith(("•", "-", "–", "▪", "■", "*", "·", "◦", "\ufffd")):
                     bullet_body = stripped.lstrip("•-–▪■*·◦\ufffd ")
-                    story.append(Paragraph(_linkify(bullet_body), bullet_style, bulletText="-"))
+                    if bullet_body:
+                        story.append(
+                            Paragraph(_linkify(bullet_body), bullet_style, bulletText="•")
+                        )
+                    i += 1
                     continue
 
-                # Keep entry details on one line so PDF text extraction preserves reading order.
+                # ── Entry header: "Role | Org | Dates" or "Role | Dates" ──
                 if "|" in stripped:
                     parts = [p.strip() for p in stripped.split("|") if p.strip()]
                     if len(parts) >= 2:
-                        entry_line = f"<b>{_linkify(parts[0])}</b> | "
-                        entry_line += " | ".join(_linkify(part) for part in parts[1:])
-                        story.append(Paragraph(entry_line, body_style))
+                        # Detect date as the last part
+                        date_candidate = parts[-1]
+                        is_date = bool(re.match(
+                            r"^(?:(?:19|20)\d{2}|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)",
+                            date_candidate,
+                            re.IGNORECASE,
+                        ))
+                        if is_date and len(parts) >= 2:
+                            role = parts[0]
+                            date = parts[-1]
+                            orgs = parts[1:-1]
+                            # Role + date on one line using a two-cell table
+                            tbl = Table(
+                                [[
+                                    Paragraph(f"<b>{_linkify(role)}</b>", entry_title_style),
+                                    Paragraph(_linkify(date), entry_date_style),
+                                ]],
+                                colWidths=[usable_width * 0.72, usable_width * 0.28],
+                            )
+                            tbl.setStyle(TableStyle([
+                                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                                ("TOPPADDING", (0, 0), (-1, -1), 0),
+                                ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+                            ]))
+                            story.append(tbl)
+                            for org in orgs:
+                                story.append(Paragraph(_linkify(org), entry_org_style))
+                        else:
+                            # No date — treat first part as bold title, rest as org
+                            story.append(
+                                Paragraph(f"<b>{_linkify(parts[0])}</b>", entry_title_style)
+                            )
+                            for org in parts[1:]:
+                                story.append(Paragraph(_linkify(org), entry_org_style))
+                        i += 1
                         continue
 
-                # Check for entry title with dates at the end (e.g. "Degree Name 2024 - 2028")
-                date_match = _DATE_SUFFIX_RE.match(stripped)
-                if date_match and len(date_match.group(1).strip()) > 3:
-                    left_text = date_match.group(1).strip()
-                    right_text = date_match.group(2).strip()
-                    story.append(
-                        Paragraph(
-                            f"<b>{_linkify(left_text)}</b> | {_linkify(right_text)}",
-                            body_style,
-                        )
-                    )
-                    continue
+                # ── Entry with trailing year (no pipe) ──
+                if not is_prose_section:
+                    date_match = _DATE_SUFFIX_RE.match(stripped)
+                    if date_match and len(date_match.group(1).strip()) > 3:
+                        left_text = date_match.group(1).strip()
+                        right_text = date_match.group(2).strip()
+                        if not left_text.endswith("."):
+                            tbl = Table(
+                                [[
+                                    Paragraph(f"<b>{_linkify(left_text)}</b>", entry_title_style),
+                                    Paragraph(_linkify(right_text), entry_date_style),
+                                ]],
+                                colWidths=[usable_width * 0.72, usable_width * 0.28],
+                            )
+                            tbl.setStyle(TableStyle([
+                                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                                ("TOPPADDING", (0, 0), (-1, -1), 0),
+                                ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+                            ]))
+                            story.append(tbl)
+                            i += 1
+                            continue
 
-                # Regular body line
+                # ── Regular body line ──
                 story.append(Paragraph(_linkify(stripped), body_style))
+                i += 1
 
         document.build(story)
         return output.getvalue()

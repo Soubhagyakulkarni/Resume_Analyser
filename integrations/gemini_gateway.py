@@ -4,6 +4,7 @@ import json
 import logging
 import time
 
+import httpx
 from google import genai
 from google.genai import errors, types
 
@@ -37,9 +38,7 @@ class GeminiAnalysisGateway:
     def analyze(self, resume_text: str) -> ResumeAnalysis:
         """Generate analysis and validate all returned fields locally."""
         request_content = json.dumps({"resume_text": resume_text}, ensure_ascii=False)
-        models_to_try = [self._model]
-        if self._model != "gemini-2.0-flash":
-            models_to_try.append("gemini-2.0-flash")
+        models_to_try = list(dict.fromkeys([self._model, "gemini-3.5-flash", "gemini-3.8-flash"]))
 
         response = None
         last_exc: Exception | None = None
@@ -88,7 +87,7 @@ class GeminiAnalysisGateway:
                             continue
                         break
                     raise ProviderRequestError() from exc
-                except (OSError, RuntimeError, ValueError) as exc:
+                except (httpx.HTTPError, OSError, RuntimeError, ValueError) as exc:
                     last_exc = exc
                     logger.warning(
                         "Gemini network error model=%s attempt=%d error=%s",
@@ -126,9 +125,7 @@ class GeminiAnalysisGateway:
             "Return only the extracted text without commentary."
         )
         pdf_part = types.Part.from_bytes(data=content, mime_type="application/pdf")
-        models_to_try = [self._model]
-        if self._model != "gemini-2.0-flash":
-            models_to_try.append("gemini-2.0-flash")
+        models_to_try = list(dict.fromkeys([self._model, "gemini-3.5-flash", "gemini-3.8-flash"]))
 
         for current_model in models_to_try:
             for attempt in range(self._max_retries + 1):
@@ -144,7 +141,7 @@ class GeminiAnalysisGateway:
                     text = getattr(response, "text", "") or ""
                     if text.strip():
                         return text.strip()
-                except (errors.APIError, OSError, ValueError, RuntimeError) as exc:
+                except (errors.APIError, httpx.HTTPError, OSError, ValueError, RuntimeError) as exc:
                     logger.warning(
                         "Gemini PDF OCR attempt failed model=%s attempt=%d error=%s",
                         current_model,
@@ -170,6 +167,6 @@ class GeminiAnalysisGateway:
             )
             if response.embeddings and response.embeddings[0].values:
                 return list(response.embeddings[0].values)
-        except (errors.APIError, OSError, ValueError, RuntimeError) as exc:
+        except (errors.APIError, httpx.HTTPError, OSError, ValueError, RuntimeError) as exc:
             logger.warning("Gemini text embedding failed: %s", exc)
         return []
