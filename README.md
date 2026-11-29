@@ -13,6 +13,7 @@
 [![Tests](https://img.shields.io/badge/Tests-201_Passing-2EA44F?style=for-the-badge&logo=pytest&logoColor=white)](#tests)
 [![Ruff](https://img.shields.io/badge/Code_Style-Ruff-D7FF64?style=for-the-badge&logo=ruff&logoColor=black)](https://docs.astral.sh/ruff/)
 [![GitHub](https://img.shields.io/badge/GitHub-Repo-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Soubhagyakulkarni/Resume_Analyser)
+[![PRs Welcome](https://img.shields.io/badge/PRs-Welcome-brightgreen?style=for-the-badge&logo=git&logoColor=white)](#contributing)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)](LICENSE)
 
 ### [Try the Live App](https://resumeanalyser-mrxhennyfuc9femfqvernz.streamlit.app/)
@@ -188,6 +189,27 @@ pytest
 ```
 
 Tests use synthetic resume data, temporary databases, and mocked AI dependencies — no paid API calls are made.
+
+---
+
+## Contributing
+
+Contributions are always welcome! Anyone is encouraged to contribute — especially if you want to help make the **UI cleaner, more responsive, and more intuitive** (Streamlit layouts, custom CSS, mobile responsiveness, accessibility, live resume preview polish, or new PDF templates).
+
+### How to contribute
+
+1. **Fork** this repository.
+2. Create a feature branch:
+   ```bash
+   git checkout -b ui/improve-layout
+   ```
+3. Make your changes (UI components live under [`app/pages/`](app/pages/) and [`app/main.py`](app/main.py), PDF styling under [`reports/`](reports/)).
+4. Run the checks before opening a PR:
+   ```bash
+   pytest
+   ruff check .
+   ```
+5. Open a **Pull Request** with a short description (and screenshots if your change updates the UI).
 
 ---
 
